@@ -29,15 +29,17 @@ die() { echo "pod: $*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null || die "$1 not found"; }
 need runpodctl; need jq
 
-ssh_args() {   # -> "user@host -p PORT -i KEY"
-    local info
-    info=$(runpodctl ssh info "$1") || die "no such pod: $1"
-    [ "$(jq -r '.error // empty' <<<"$info")" = "" ] || die "$(jq -r .error <<<"$info")"
-    jq -r '.ssh_command' <<<"$info" | sed -E 's/^ssh +//'
+ssh_args() {   # -> "user@host -p PORT -i KEY"; exits the caller on failure
+    local info cmd
+    info=$(runpodctl pod get "$1" 2>/dev/null) || { echo "pod: no such pod: $1" >&2; return 1; }
+    cmd=$(jq -r '.ssh.ssh_command // empty' <<<"$info")
+    [ -n "$cmd" ] || { echo "pod: no ssh yet: $(jq -r '.ssh.error // .error // "unknown"' <<<"$info")" >&2; return 1; }
+    sed -E 's/^ssh +//' <<<"$cmd"
 }
 
-remote() { local id=$1; shift; # shellcheck disable=SC2046
-    ssh -o StrictHostKeyChecking=accept-new $(ssh_args "$id") "$@"; }
+remote() { local id=$1 sa; shift
+    sa=$(ssh_args "$id") || exit 1   # shellcheck disable=SC2086
+    ssh -o StrictHostKeyChecking=accept-new $sa "$@"; }
 
 https_origin() {
     git remote get-url origin 2>/dev/null | sed -E 's#^git@github.com:#https://github.com/#; s#^ssh://git@github.com/#https://github.com/#'
@@ -100,11 +102,11 @@ case ${1:-} in
     up) shift; cmd_up "$@" ;;
     ls) runpodctl pod list | jq -r '.[] | [.id, .name, .desiredStatus, (.costPerHr|tostring)] | @tsv' ;;
     ssh) shift; id=$1; shift; remote "$id" -t "${@:-bash -l}" ;;
-    logs) remote "$2" 'tail -n 60 /var/log/pod-bootstrap.log; f=$(ls -t $REPO_DIR/logs/job-*.log 2>/dev/null | head -1); [ -n "$f" ] && { echo "== $f"; tail -n 60 "$f"; }; true' ;;
+    logs) remote "$2" 'source /etc/pod-env.sh 2>/dev/null; tail -n 60 /var/log/pod-bootstrap.log; f=$(ls -t $REPO_DIR/logs/job-*.log 2>/dev/null | head -1); [ -n "$f" ] && { echo "== $f"; tail -n 60 "$f"; }; true' ;;
     attach) remote "$2" -t 'tmux attach -t job' ;;
     pull|push)
         [ $# -eq 4 ] || die "usage: pod $1 ID SRC DST"
-        sa=$(ssh_args "$2")
+        sa=$(ssh_args "$2") || exit 1
         dest=$(grep -oE '[^ ]+@[^ ]+' <<<"$sa" | head -1)
         port=$(grep -oE -- '-p +[0-9]+' <<<"$sa" | grep -oE '[0-9]+' || echo 22)
         key=$(grep -oE -- '-i +[^ ]+' <<<"$sa" | sed -E 's/-i +//' || true)
