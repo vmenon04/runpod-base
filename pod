@@ -70,10 +70,10 @@ cmd_up() {
     [ -n "$price" ] && [ "$price" != null ] || die "GPU '$gpu' not listed or not in stock (try: pod gpus)"
     local env
     env=$(jq -cn --arg repo "$repo" --arg ref "$ref" --arg cmd "$cmd" --arg on_exit "$on_exit" \
-        --arg auto "$auto" --arg mh "$max_hours" \
+        --arg auto "$auto" --arg mh "$max_hours" --arg usd "$price" \
         --arg gname "$(git config user.name || true)" --arg gmail "$(git config user.email || true)" \
         '{GIT_REPO_URL: $repo, GIT_REF: $ref, RUN_CMD: $cmd, ON_EXIT_CMD: $on_exit,
-          AUTO_STOP: $auto, MAX_HOURS: $mh, GIT_USER_NAME: $gname, GIT_USER_EMAIL: $gmail,
+          AUTO_STOP: $auto, MAX_HOURS: $mh, POD_USD_PER_HOUR: $usd, GIT_USER_NAME: $gname, GIT_USER_EMAIL: $gmail,
           GITHUB_TOKEN: "{{ RUNPOD_SECRET_github_token }}", HF_TOKEN: "{{ RUNPOD_SECRET_hf_token }}"}
          | with_entries(select(.value != ""))')
     echo "pod: $name on $gpu ($cloud) at \$$price/h, disk ${disk} GB, volume ${volume} GB"
