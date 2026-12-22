@@ -121,8 +121,9 @@ case ${1:-} in
         else rsync -az --progress -e "$rsh" "$3" "$dest:$(abs "$4")"; fi ;;
     stop) runpodctl pod stop "$2" ;;
     rm) runpodctl pod remove "$2" ;;
-    gpus) runpodctl gpu list | jq -r '[.[] | select(.memoryInGb >= 24 and .memoryInGb <= 48 and .available)]
-            | sort_by(.securePricePerHr) | .[] | [.gpuId, .memoryInGb, .securePricePerHr, .communityPricePerHr, .stockStatus] | @tsv' ;;
+    gpus) printf 'GPU\tGB\tsecure $/h\tcommunity $/h\tstock\n'
+          runpodctl gpu list | jq -r '[.[] | select(.memoryInGb >= 24 and .memoryInGb <= 48 and .available)]
+            | sort_by([.communityPricePerHr, .securePricePerHr] | map(select(. != null and . > 0)) | min) | .[] | [.gpuId, .memoryInGb, .securePricePerHr, .communityPricePerHr, .stockStatus] | @tsv' ;;
     spend) runpodctl billing pods ;;
     *) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac
