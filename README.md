@@ -1,76 +1,100 @@
 # runpod-base
 
-One image for short-lived Runpod research pods. A pod boots, clones your repo, builds
-the repo's own Python environment, optionally runs a job, and then stops or removes
-itself. Create pods from your laptop with the `pod` script, and throw them away freely.
+[![Build](https://github.com/vmenon04/runpod-base/actions/workflows/build.yml/badge.svg)](https://github.com/vmenon04/runpod-base/actions/workflows/build.yml)
+[![Lint](https://github.com/vmenon04/runpod-base/actions/workflows/lint.yml/badge.svg)](https://github.com/vmenon04/runpod-base/actions/workflows/lint.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Image: `ghcr.io/vmenon04/runpod-base:latest`. It is private and built by GitHub Actions on
-every push to `main`.
+Run a job from a Git repo on a Runpod GPU, then stop paying for it.
 
-## What changed from the preference-falsification image
+This is a Docker image plus a small CLI, for people who rent GPUs by the hour. A pod clones your repo, builds the repo's own environment with `uv`, runs your command in tmux, pushes the results, and then removes itself. With the stock Runpod PyTorch image, you do those steps by hand and the pod keeps billing until you notice.
 
-| Before | Now |
-|---|---|
-| One image per project, with its deps baked in | One generic image. Each project brings its own `uv.lock` / `pyproject.toml` / `requirements.txt` |
-| `python:slim` base with hand-rolled sshd | Runpod's PyTorch base (CUDA 13). SSH, web terminal and Jupyter work as usual |
-| Token in the clone URL + `credential.helper store` (written to disk) | A credential helper reads `GITHUB_TOKEN` from the environment when git needs it |
-| Git email baked into the image | `GIT_USER_NAME` / `GIT_USER_EMAIL` set per pod |
-| The pod idles and bills until you notice | `RUN_CMD` runs in tmux. When it finishes, `ON_EXIT_CMD` runs, then the pod stops or removes itself |
-| No spend limit | `MAX_HOURS` stops the pod after a hard wall-clock limit, even if setup hangs |
-| Tokens pasted into the template | Runpod account secrets `github_token` and `HF_TOKEN` |
-
-## One-time setup
-
-1. `brew install runpod/runpodctl/runpodctl`, then `runpodctl doctor`. It asks for your
-   API key and registers your SSH key.
-2. Add Runpod account secrets (console → Secrets):
-   - `github_token`: a fine-grained PAT with Contents read/write on the repos you use.
-   - `HF_TOKEN`: your Hugging Face token.
-3. Add registry credentials so Runpod can pull this private image (console → Settings →
-   Container Registry Auth). Use username `vmenon04` and a classic PAT with
-   `read:packages`. Then `export POD_REGISTRY_AUTH_ID=<id from runpodctl registry list>`.
-4. Put `pod` on your PATH: `ln -s ~/GitRepositories/runpod-base/pod ~/.local/bin/pod`
-
-## Use
-
-Run these from inside a project repo whose branch is pushed:
+## Quickstart
 
 ```bash
-pod gpus                                   # 24-48 GB GPUs in stock, cheapest first
-pod up --max-hours 2                       # interactive box; shows the price and asks first
-pod up --cmd "python src/train.py" \
-       --on-exit "git add results && git commit -m results && git push" \
-       --max-hours 3                       # batch job; the pod removes itself after
-pod ls; pod logs ID; pod attach ID; pod ssh ID
-pod pull ID results ./results              # relative paths are relative to the repo on the pod
-pod rm ID
+brew install runpod/runpodctl/runpodctl jq
+runpodctl doctor                      # saves your API key, registers your SSH key
+git clone https://github.com/vmenon04/runpod-base
+ln -s "$PWD/runpod-base/pod" /usr/local/bin/pod
 ```
 
-**What happens after the job:**
-- With no volume (`--volume 0`, the default), the default is `remove`. Stopping would wipe the container disk anyway.
-- With `--volume N`, the default is `stop`. The volume keeps billing while the pod is stopped.
-- If `ON_EXIT_CMD` fails, a pending `remove` becomes `stop`, so results aren't lost.
-- To cancel a pending stop or remove, run `touch ~/.keep-alive` on the pod within `AUTO_STOP_GRACE` seconds (default 120).
+In the Runpod console, add two secrets: `github_token` (a GitHub token with repo contents read/write) and `HF_TOKEN`. Then, from any pushed project:
 
-## Pod environment variables
+```bash
+pod up --cmd "python train.py" --on-exit "git add results && git commit -m results && git push" --max-hours 3
+```
 
-The full list is at the top of `post_start.sh`:
-- `GIT_REPO_URL`, `GIT_REF`, `GITHUB_TOKEN`, `HF_TOKEN`
-- `GIT_USER_NAME`, `GIT_USER_EMAIL`
-- `RUN_CMD`, `ON_EXIT_CMD`
-- `AUTO_STOP` (`stop` | `remove` | `none`), `AUTO_STOP_GRACE`
-- `MAX_HOURS`
-- `ENV_*`, which is written to `<repo>/.env`
+`pod up` prints the hourly price and the worst-case cost, and asks before it creates anything.
 
-## Layout on the pod
-- **Repo:** `/workspace/<repo>` if there is a volume, otherwise `/root/<repo>`.
-- **Virtualenv:** `/root/.venvs/<repo>`, on container disk. Already activated in SSH sessions.
-- **Model cache:** `HF_HOME` sits next to the repo.
-- **Logs:**
-  - bootstrap: `/var/log/pod-bootstrap.log`
-  - job: `<repo>/logs/job-*.log`
-  - watchdog: `/var/log/pod-watchdog.log`
+## How it works
 
-## Not yet verified on a live pod
-- Self-stop expects the pod-scoped `RUNPOD_API_KEY` that Runpod injects. If it's missing, `pod-stop` fails and `MAX_HOURS` can't fire. Set a `RUNPOD_API_KEY` secret as a fallback.
-- First-boot time for `uv sync` on a vLLM project (several GB of wheels).
+```
+boot ─▶ clone repo ─▶ uv sync ─▶ RUN_CMD in tmux ─▶ ON_EXIT_CMD ─▶ remove pod
+ └───────────── MAX_HOURS watchdog stops the pod regardless ──────────────┘
+```
+
+- If `ON_EXIT_CMD` fails, the pod is stopped rather than removed.
+- Run `touch ~/.keep-alive` on the pod during the 120-second grace period to cancel the end-of-job stop. The `MAX_HOURS` watchdog ignores it.
+- GitHub access uses a credential helper that reads `GITHUB_TOKEN` from the environment. The token is never written to a remote URL or a credentials file.
+
+## What's included
+
+| | |
+|---|---|
+| Base | `runpod/pytorch` 1.0.7, CUDA 13.0, Ubuntu 24.04, pinned by digest |
+| Tools | `uv` 0.14.0, `runpodctl` 3.2.0 (checksum verified), tmux, htop, nvtop, rsync, git-lfs, jq |
+| Startup | `/post_start.sh`, called by the base image's `/start.sh` after sshd |
+| Helpers | `pod-job` (runs the job and the exit command), `pod-stop` (stops or removes the pod) |
+
+## Configuration
+
+Set on the pod; `pod up` fills these in.
+
+| Variable | Default | |
+|---|---|---|
+| `GIT_REPO_URL` | | Repo to clone |
+| `GIT_REF` | repo default | Branch, tag or commit |
+| `RUN_CMD` | | Command to run in tmux session `job` |
+| `ON_EXIT_CMD` | | Runs after `RUN_CMD`; sees `JOB_STATUS` and `JOB_LOG` |
+| `AUTO_STOP` | `stop` | `stop`, `remove` or `none`. `pod up` uses `remove` when there is no volume |
+| `AUTO_STOP_GRACE` | `120` | Seconds before the end-of-job stop |
+| `MAX_HOURS` | | Hard limit after boot. `pod up` sets 3 |
+| `GITHUB_TOKEN`, `HF_TOKEN` | | Use `{{ RUNPOD_SECRET_github_token }}` and `{{ RUNPOD_SECRET_HF_TOKEN }}` |
+| `GIT_USER_NAME`, `GIT_USER_EMAIL` | | Commit identity |
+| `ENV_*` | | Written to `<repo>/.env` without the prefix |
+
+| Path | |
+|---|---|
+| `/workspace/<repo>` | The clone, plus `logs/job-*.log` |
+| `/root/.venvs/<repo>` | Virtualenv on container disk, activated in SSH sessions |
+| `/var/log/pod-bootstrap.log` | Startup log |
+
+`pod up` exposes port 22 only. With `--volume GB`, `/workspace` lives on a pod volume that survives a stop.
+
+## CLI
+
+| Command | |
+|---|---|
+| `pod up [--gpu ID] [--cmd CMD] [--on-exit CMD] [--max-hours H]` | Create a pod. Also takes `--cloud`, `--disk`, `--volume`, `--auto-stop`, `--repo`, `--ref`, `--yes` |
+| `pod gpus` | 24 to 48 GB GPUs in stock, cheapest first |
+| `pod ls`, `pod logs ID`, `pod attach ID`, `pod ssh ID` | Inspect and connect |
+| `pod pull ID SRC DST`, `pod push ID SRC DST` | rsync; relative paths are inside the repo on the pod |
+| `pod stop ID`, `pod rm ID` | Stop (disk kept, still billed) or remove |
+
+## Customizing
+
+- **Your own image:** fork the repo. GitHub Actions builds `ghcr.io/<owner>/runpod-base` on every push to `main`. Point the CLI at it with `POD_IMAGE`.
+- **Defaults:** `POD_IMAGE`, `POD_GPU` and `POD_REGISTRY_AUTH_ID` (needed for a private image) can go in `~/.config/pod.env`.
+- **Dependencies:** each project brings its own `uv.lock`, `pyproject.toml` or `requirements.txt`. Nothing project-specific is baked into the image.
+
+## Project structure
+
+```
+Dockerfile            image definition
+image/post_start.sh   boot hook: watchdog, git, clone, uv sync, start job
+image/bin/            pod-job, pod-stop
+pod                   local CLI
+```
+
+## License
+
+[MIT](LICENSE)
