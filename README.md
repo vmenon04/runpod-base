@@ -10,6 +10,8 @@ This is a Docker image plus a small CLI, for people who rent GPUs by the hour. A
 
 ## Quickstart
 
+The published image `ghcr.io/vmenon04/runpod-base` is private. Fork this repo first: GitHub Actions builds `ghcr.io/<you>/runpod-base`, and `POD_IMAGE` points the CLI at it (see [Customizing](#customizing)).
+
 ```bash
 brew install runpod/runpodctl/runpodctl jq
 runpodctl doctor                      # saves your API key, registers your SSH key
