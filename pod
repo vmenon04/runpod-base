@@ -19,7 +19,9 @@
 # current branch, which must already be pushed. Tokens are not sent from this machine:
 # the pod reads Runpod account secrets github_token and HF_TOKEN.
 # Local defaults (e.g. POD_REGISTRY_AUTH_ID) can go in ~/.config/pod.env.
+# shellcheck disable=SC2016  # single-quoted commands are meant to expand on the pod
 set -euo pipefail
+# shellcheck source=/dev/null
 [ -f "$HOME/.config/pod.env" ] && . "$HOME/.config/pod.env"
 
 IMAGE=${POD_IMAGE:-ghcr.io/vmenon04/runpod-base:latest}
@@ -37,8 +39,10 @@ ssh_args() {   # -> "user@host -p PORT -i KEY"; exits the caller on failure
     sed -E 's/^ssh +//' <<<"$cmd"
 }
 
-remote() { local id=$1 sa; shift
-    sa=$(ssh_args "$id") || exit 1   # shellcheck disable=SC2086
+remote() {
+    local id=$1 sa; shift
+    sa=$(ssh_args "$id") || exit 1
+    # shellcheck disable=SC2086  # $sa is "user@host -p PORT -i KEY", split on purpose
     ssh -o StrictHostKeyChecking=accept-new $sa "$@"; }
 
 https_origin() {

@@ -45,6 +45,7 @@ setup_git() {
     [ -n "${GIT_USER_EMAIL:-}" ] && git config --global user.email "$GIT_USER_EMAIL"
     # The token is read from the environment each time git asks: it never lands in a
     # remote URL or a credentials file.
+    # shellcheck disable=SC2016  # expanded by git's helper shell, not here
     git config --global credential.https://github.com.helper \
         '!f() { test "$1" = get && echo username=x-access-token && echo "password=${GITHUB_TOKEN}"; }; f'
     echo "==> GITHUB_TOKEN $([ -n "${GITHUB_TOKEN:-}" ] && echo set || echo EMPTY), HF_TOKEN $([ -n "${HF_TOKEN:-}" ] && echo set || echo EMPTY)"

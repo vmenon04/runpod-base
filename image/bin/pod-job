@@ -2,7 +2,9 @@
 # Runs $RUN_CMD in the repo with the project env, logs it, runs $ON_EXIT_CMD,
 # then hands off to pod-stop. Started by /post_start.sh inside tmux session "job".
 set -uo pipefail
+# shellcheck source=/dev/null
 source /etc/rp_environment 2>/dev/null || true
+# shellcheck source=/dev/null
 source /etc/pod-env.sh
 cd "$REPO_DIR" || exit 1
 mkdir -p logs
