@@ -17,8 +17,10 @@
 #
 # `pod up` defaults to the git repo you run it from: its origin (as https) and the
 # current branch, which must already be pushed. Tokens are not sent from this machine:
-# the pod reads Runpod account secrets github_token and hf_token.
+# the pod reads Runpod account secrets github_token and HF_TOKEN.
+# Local defaults (e.g. POD_REGISTRY_AUTH_ID) can go in ~/.config/pod.env.
 set -euo pipefail
+[ -f "$HOME/.config/pod.env" ] && . "$HOME/.config/pod.env"
 
 IMAGE=${POD_IMAGE:-ghcr.io/vmenon04/runpod-base:latest}
 DEFAULT_GPU=${POD_GPU:-NVIDIA GeForce RTX 4090}
@@ -74,7 +76,7 @@ cmd_up() {
         --arg gname "$(git config user.name || true)" --arg gmail "$(git config user.email || true)" \
         '{GIT_REPO_URL: $repo, GIT_REF: $ref, RUN_CMD: $cmd, ON_EXIT_CMD: $on_exit,
           AUTO_STOP: $auto, MAX_HOURS: $mh, POD_USD_PER_HOUR: $usd, GIT_USER_NAME: $gname, GIT_USER_EMAIL: $gmail,
-          GITHUB_TOKEN: "{{ RUNPOD_SECRET_github_token }}", HF_TOKEN: "{{ RUNPOD_SECRET_hf_token }}"}
+          GITHUB_TOKEN: "{{ RUNPOD_SECRET_github_token }}", HF_TOKEN: "{{ RUNPOD_SECRET_HF_TOKEN }}"}
          | with_entries(select(.value != ""))')
     echo "pod: $name on $gpu ($cloud) at \$$price/h, disk ${disk} GB, volume ${volume} GB"
     echo "     repo $repo @ ${ref:-default}; after job: $auto; hard stop after ${max_hours}h"

@@ -17,7 +17,7 @@ every push to `main`.
 | Git email baked into the image | `GIT_USER_NAME` / `GIT_USER_EMAIL` set per pod |
 | The pod idles and bills until you notice | `RUN_CMD` runs in tmux. When it finishes, `ON_EXIT_CMD` runs, then the pod stops or removes itself |
 | No spend limit | `MAX_HOURS` stops the pod after a hard wall-clock limit, even if setup hangs |
-| Tokens pasted into the template | Runpod account secrets `github_token` and `hf_token` |
+| Tokens pasted into the template | Runpod account secrets `github_token` and `HF_TOKEN` |
 
 ## One-time setup
 
@@ -25,7 +25,7 @@ every push to `main`.
    API key and registers your SSH key.
 2. Add Runpod account secrets (console → Secrets):
    - `github_token`: a fine-grained PAT with Contents read/write on the repos you use.
-   - `hf_token`: your Hugging Face token.
+   - `HF_TOKEN`: your Hugging Face token.
 3. Add registry credentials so Runpod can pull this private image (console → Settings →
    Container Registry Auth). Use username `vmenon04` and a classic PAT with
    `read:packages`. Then `export POD_REGISTRY_AUTH_ID=<id from runpodctl registry list>`.

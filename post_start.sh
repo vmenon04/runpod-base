@@ -9,7 +9,7 @@
 #   GIT_REPO_URL     https://github.com/<you>/<repo>.git   (required for clone)
 #   GIT_REF          branch/tag/commit to check out (default: repo default branch)
 #   GITHUB_TOKEN     for private repos/push; use {{ RUNPOD_SECRET_github_token }}
-#   HF_TOKEN         Hugging Face token; use {{ RUNPOD_SECRET_hf_token }}
+#   HF_TOKEN         Hugging Face token; use {{ RUNPOD_SECRET_HF_TOKEN }}
 #   GIT_USER_NAME / GIT_USER_EMAIL   commit identity (nothing is baked into the image)
 #   RUN_CMD          command to run in tmux session "job" after setup
 #   ON_EXIT_CMD      command run after RUN_CMD (e.g. push results); its failure blocks removal
