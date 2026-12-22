@@ -31,8 +31,8 @@ RUN curl -fsSL -o /usr/local/bin/runpodctl \
     && echo "${RUNPODCTL_SHA256}  /usr/local/bin/runpodctl" | sha256sum -c - \
     && chmod +x /usr/local/bin/runpodctl
 
-COPY bin/ /usr/local/bin/
-COPY post_start.sh /post_start.sh
+COPY image/bin/ /usr/local/bin/
+COPY image/post_start.sh /post_start.sh
 RUN chmod +x /usr/local/bin/pod-* /post_start.sh \
     && bash -n /post_start.sh /usr/local/bin/pod-job /usr/local/bin/pod-stop \
     && uv --version && runpodctl version && tmux -V \

@@ -1,4 +1,3 @@
-.git
-.github
-README.md
-pod
+# Only the files the image needs
+*
+!image/

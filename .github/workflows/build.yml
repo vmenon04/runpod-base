@@ -3,7 +3,7 @@ name: Build and push image
 on:
   push:
     branches: [main]
-    paths: [Dockerfile, post_start.sh, "bin/**", .github/workflows/build.yml]
+    paths: [Dockerfile, .dockerignore, "image/**", .github/workflows/build.yml]
   workflow_dispatch: {}
 
 jobs:
