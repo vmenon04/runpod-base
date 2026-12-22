@@ -1,0 +1,48 @@
+name: Build and push image
+
+on:
+  push:
+    branches: [main]
+    paths: [Dockerfile, post_start.sh, "bin/**", .github/workflows/build.yml]
+  workflow_dispatch: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Free disk space (the CUDA base image is large)
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: false
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: true
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}:latest
+            ghcr.io/${{ github.repository }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=min
+      - name: Smoke test (no GPU on the runner)
+        run: |
+          docker run --rm --entrypoint bash ghcr.io/${{ github.repository }}:${{ github.sha }} -c '
+            set -e; uv --version; runpodctl version; tmux -V
+            bash -n /post_start.sh /usr/local/bin/pod-job /usr/local/bin/pod-stop
+            test -x /start.sh && grep -q post_start.sh /start.sh'

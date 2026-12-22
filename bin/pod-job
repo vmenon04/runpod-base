@@ -1,0 +1,24 @@
+#!/bin/bash
+# Runs $RUN_CMD in the repo with the project env, logs it, runs $ON_EXIT_CMD,
+# then hands off to pod-stop. Started by /post_start.sh inside tmux session "job".
+set -uo pipefail
+source /etc/rp_environment 2>/dev/null || true
+source /etc/pod-env.sh
+cd "$REPO_DIR" || exit 1
+mkdir -p logs
+log="logs/job-$(date -u +%Y%m%dT%H%M%SZ).log"
+echo "==> RUN_CMD: $RUN_CMD" | tee -a "$log"
+start=$(date +%s)
+bash -c "$RUN_CMD" 2>&1 | tee -a "$log"
+status=${PIPESTATUS[0]}
+echo "==> RUN_CMD exited $status after $(( ($(date +%s) - start) / 60 )) min" | tee -a "$log"
+mode=${AUTO_STOP:-stop}
+if [ -n "${ON_EXIT_CMD:-}" ]; then
+    echo "==> ON_EXIT_CMD: $ON_EXIT_CMD" | tee -a "$log"
+    JOB_STATUS=$status JOB_LOG=$log bash -c "$ON_EXIT_CMD" 2>&1 | tee -a "$log"
+    if [ "${PIPESTATUS[0]}" -ne 0 ] && [ "$mode" = remove ]; then
+        echo "==> ON_EXIT_CMD failed: stopping instead of removing, so nothing is lost" | tee -a "$log"
+        mode=stop
+    fi
+fi
+AUTO_STOP=$mode exec /usr/local/bin/pod-stop "job finished (exit $status)"

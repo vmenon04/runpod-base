@@ -1,0 +1,17 @@
+#!/bin/bash
+# Stop or remove this pod. AUTO_STOP: stop (default) | remove | none.
+# A stopped pod bills only for its disks; a removed pod bills nothing and loses its disks.
+# Cancel during the grace period with: touch ~/.keep-alive
+reason=${1:-requested}
+mode=${AUTO_STOP:-stop}
+grace=${AUTO_STOP_GRACE:-120}
+[ "$mode" = none ] && { echo "==> AUTO_STOP=none: pod keeps running ($reason)"; exit 0; }
+[ -n "${RUNPOD_POD_ID:-}" ] || { echo "==> RUNPOD_POD_ID unset: cannot stop"; exit 1; }
+echo "==> $mode in ${grace}s: $reason (touch ~/.keep-alive to cancel)"
+sleep "$grace"
+[ -e ~/.keep-alive ] && { echo "==> ~/.keep-alive present: not stopping"; exit 0; }
+if [ "$mode" = remove ]; then
+    runpodctl pod remove "$RUNPOD_POD_ID" || runpodctl remove pod "$RUNPOD_POD_ID"
+else
+    runpodctl pod stop "$RUNPOD_POD_ID" || runpodctl stop pod "$RUNPOD_POD_ID"
+fi

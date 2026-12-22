@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# Local helper for short-lived research pods built from ghcr.io/vmenon04/runpod-base.
+# Needs: runpodctl (with RUNPOD_API_KEY or `runpodctl doctor`), jq, ssh, rsync.
+#
+#   pod up [--gpu ID] [--cmd CMD] [--on-exit CMD] [--auto-stop stop|remove|none]
+#          [--max-hours H] [--disk GB] [--volume GB] [--repo URL] [--ref REF]
+#          [--name NAME] [--cloud SECURE|COMMUNITY] [--yes]
+#   pod ls                     list pods
+#   pod ssh ID [CMD...]        shell (or one command) on the pod
+#   pod logs ID                bootstrap log + newest job log
+#   pod attach ID              attach to the job's tmux session
+#   pod pull ID REMOTE LOCAL   rsync a path from the pod (relative paths = repo dir)
+#   pod push ID LOCAL REMOTE   rsync a path to the pod
+#   pod stop ID | pod rm ID    stop (disks kept, still billed) | remove (nothing billed)
+#   pod gpus                   24-48 GB GPUs in stock, cheapest first
+#   pod spend                  pod billing history
+#
+# `pod up` defaults to the git repo you run it from: its origin (as https) and the
+# current branch, which must already be pushed. Tokens are not sent from this machine:
+# the pod reads Runpod account secrets github_token and hf_token.
+set -euo pipefail
+
+IMAGE=${POD_IMAGE:-ghcr.io/vmenon04/runpod-base:latest}
+DEFAULT_GPU=${POD_GPU:-NVIDIA GeForce RTX 4090}
+
+die() { echo "pod: $*" >&2; exit 1; }
+need() { command -v "$1" >/dev/null || die "$1 not found"; }
+need runpodctl; need jq
+
+ssh_args() {   # -> "user@host -p PORT -i KEY"
+    local info
+    info=$(runpodctl ssh info "$1") || die "no such pod: $1"
+    [ "$(jq -r '.error // empty' <<<"$info")" = "" ] || die "$(jq -r .error <<<"$info")"
+    jq -r '.ssh_command' <<<"$info" | sed -E 's/^ssh +//'
+}
+
+remote() { local id=$1; shift; # shellcheck disable=SC2046
+    ssh -o StrictHostKeyChecking=accept-new $(ssh_args "$id") "$@"; }
+
+https_origin() {
+    git remote get-url origin 2>/dev/null | sed -E 's#^git@github.com:#https://github.com/#; s#^ssh://git@github.com/#https://github.com/#'
+}
+
+cmd_up() {
+    local gpu=$DEFAULT_GPU cmd="" on_exit="" auto="" max_hours=3 disk=80 volume=0 cloud=SECURE
+    local repo ref name yes=0
+    repo=$(https_origin || true); ref=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)
+    while [ $# -gt 0 ]; do
+        case $1 in
+            --gpu) gpu=$2; shift 2 ;;          --cmd) cmd=$2; shift 2 ;;
+            --on-exit) on_exit=$2; shift 2 ;;  --auto-stop) auto=$2; shift 2 ;;
+            --max-hours) max_hours=$2; shift 2 ;; --disk) disk=$2; shift 2 ;;
+            --volume) volume=$2; shift 2 ;;    --repo) repo=$2; shift 2 ;;
+            --ref) ref=$2; shift 2 ;;          --name) name=$2; shift 2 ;;
+            --cloud) cloud=$2; shift 2 ;;      --yes) yes=1; shift ;;
+            *) die "unknown option $1" ;;
+        esac
+    done
+    [ -n "$repo" ] || die "no --repo and no git origin here"
+    if [ -n "$ref" ] && git rev-parse --verify -q "origin/$ref" >/dev/null; then
+        [ "$(git rev-parse HEAD)" = "$(git rev-parse "origin/$ref")" ] || \
+            echo "pod: warning: local $ref differs from origin/$ref; the pod clones origin" >&2
+    fi
+    # With no volume, stopping a pod wipes its disk anyway, so removing is the safe default.
+    [ -n "$auto" ] || { [ "$volume" -gt 0 ] && auto=stop || auto=remove; }
+    name=${name:-$(basename -s .git "$repo")-$(date +%m%d-%H%M)}
+    local price
+    price=$(runpodctl gpu list | jq -r --arg g "$gpu" --arg c "$cloud" \
+        '.[] | select(.gpuId == $g) | if $c == "SECURE" then .securePricePerHr else .communityPricePerHr end')
+    [ -n "$price" ] && [ "$price" != null ] || die "GPU '$gpu' not listed or not in stock (try: pod gpus)"
+    local env
+    env=$(jq -cn --arg repo "$repo" --arg ref "$ref" --arg cmd "$cmd" --arg on_exit "$on_exit" \
+        --arg auto "$auto" --arg mh "$max_hours" \
+        --arg gname "$(git config user.name || true)" --arg gmail "$(git config user.email || true)" \
+        '{GIT_REPO_URL: $repo, GIT_REF: $ref, RUN_CMD: $cmd, ON_EXIT_CMD: $on_exit,
+          AUTO_STOP: $auto, MAX_HOURS: $mh, GIT_USER_NAME: $gname, GIT_USER_EMAIL: $gmail,
+          GITHUB_TOKEN: "{{ RUNPOD_SECRET_github_token }}", HF_TOKEN: "{{ RUNPOD_SECRET_hf_token }}"}
+         | with_entries(select(.value != ""))')
+    echo "pod: $name on $gpu ($cloud) at \$$price/h, disk ${disk} GB, volume ${volume} GB"
+    echo "     repo $repo @ ${ref:-default}; after job: $auto; hard stop after ${max_hours}h"
+    echo "     worst case for the hard stop: \$$(awk "BEGIN{printf \"%.2f\", $price * $max_hours}")"
+    [ -n "$cmd" ] && echo "     job: $cmd"
+    if [ $yes -eq 0 ]; then read -r -p "create? [y/N] " a; [ "$a" = y ] || exit 1; fi
+    local args=(--name "$name" --image "$IMAGE" --gpu-id "$gpu" --cloud-type "$cloud"
+                --container-disk-in-gb "$disk" --ports "22/tcp" --min-cuda-version 13.0
+                --env "$env" --wait)
+    [ "$volume" -gt 0 ] && args+=(--volume-in-gb "$volume")
+    [ -n "${POD_REGISTRY_AUTH_ID:-}" ] && args+=(--registry-auth-id "$POD_REGISTRY_AUTH_ID")
+    runpodctl pod create "${args[@]}" | jq '{id, name, desiredStatus, costPerHr}'
+}
+
+case ${1:-} in
+    up) shift; cmd_up "$@" ;;
+    ls) runpodctl pod list | jq -r '.[] | [.id, .name, .desiredStatus, (.costPerHr|tostring)] | @tsv' ;;
+    ssh) shift; id=$1; shift; remote "$id" -t "${@:-bash -l}" ;;
+    logs) remote "$2" 'tail -n 60 /var/log/pod-bootstrap.log; f=$(ls -t $REPO_DIR/logs/job-*.log 2>/dev/null | head -1); [ -n "$f" ] && { echo "== $f"; tail -n 60 "$f"; }; true' ;;
+    attach) remote "$2" -t 'tmux attach -t job' ;;
+    pull|push)
+        [ $# -eq 4 ] || die "usage: pod $1 ID SRC DST"
+        sa=$(ssh_args "$2")
+        dest=$(grep -oE '[^ ]+@[^ ]+' <<<"$sa" | head -1)
+        port=$(grep -oE -- '-p +[0-9]+' <<<"$sa" | grep -oE '[0-9]+' || echo 22)
+        key=$(grep -oE -- '-i +[^ ]+' <<<"$sa" | sed -E 's/-i +//' || true)
+        rsh="ssh -p $port ${key:+-i $key} -o StrictHostKeyChecking=accept-new"
+        rdir=$(remote "$2" 'source /etc/pod-env.sh; echo $REPO_DIR' 2>/dev/null | tail -1)
+        abs() { case $1 in /*) echo "$1" ;; *) echo "$rdir/$1" ;; esac; }
+        if [ "$1" = pull ]; then rsync -az --progress -e "$rsh" "$dest:$(abs "$3")" "$4"
+        else rsync -az --progress -e "$rsh" "$3" "$dest:$(abs "$4")"; fi ;;
+    stop) runpodctl pod stop "$2" ;;
+    rm) runpodctl pod remove "$2" ;;
+    gpus) runpodctl gpu list | jq -r '[.[] | select(.memoryInGb >= 24 and .memoryInGb <= 48 and .available)]
+            | sort_by(.securePricePerHr) | .[] | [.gpuId, .memoryInGb, .securePricePerHr, .communityPricePerHr, .stockStatus] | @tsv' ;;
+    spend) runpodctl billing pods ;;
+    *) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac
