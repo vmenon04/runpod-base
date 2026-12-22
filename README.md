@@ -1,7 +1,6 @@
 # runpod-base
 
 [![Build](https://github.com/vmenon04/runpod-base/actions/workflows/build.yml/badge.svg)](https://github.com/vmenon04/runpod-base/actions/workflows/build.yml)
-[![Lint](https://github.com/vmenon04/runpod-base/actions/workflows/lint.yml/badge.svg)](https://github.com/vmenon04/runpod-base/actions/workflows/lint.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Run a job from a Git repo on a Runpod GPU, then stop paying for it.
