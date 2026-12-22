@@ -1,0 +1,4 @@
+# Unpinned apt packages are deliberate: the base image is pinned by digest, and
+# exact Ubuntu package versions disappear from the archive and break rebuilds.
+ignored:
+  - DL3008

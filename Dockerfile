@@ -14,6 +14,8 @@ FROM runpod/pytorch:1.0.7-cu1300-torch291-ubuntu2404@sha256:e855789ff7e4b1ad7669
 ARG RUNPODCTL_VERSION=3.2.0
 ARG RUNPODCTL_SHA256=0e309c582d0434708dbbff4222849de278949646ac71b33e2b32975727d51604
 
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
 ENV PYTHONUNBUFFERED=1 \
     UV_LINK_MODE=copy \
     UV_CACHE_DIR=/root/.cache/uv \
