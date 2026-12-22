@@ -4,7 +4,7 @@
 #
 #   pod up [--gpu ID] [--cmd CMD] [--on-exit CMD] [--auto-stop stop|remove|none]
 #          [--max-hours H] [--disk GB] [--volume GB] [--repo URL] [--ref REF]
-#          [--name NAME] [--cloud SECURE|COMMUNITY] [--yes]
+#          [--name NAME] [--cloud SECURE|COMMUNITY] [--price USD] [--yes]
 #   pod ls                     list pods
 #   pod ssh ID [CMD...]        shell (or one command) on the pod
 #   pod logs ID                bootstrap log + newest job log
@@ -45,7 +45,7 @@ https_origin() {
 
 cmd_up() {
     local gpu=$DEFAULT_GPU cmd="" on_exit="" auto="" max_hours=3 disk=80 volume=0 cloud=SECURE
-    local repo ref name yes=0
+    local repo ref name yes=0 price=""
     repo=$(https_origin || true); ref=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)
     while [ $# -gt 0 ]; do
         case $1 in
@@ -55,6 +55,7 @@ cmd_up() {
             --volume) volume=$2; shift 2 ;;    --repo) repo=$2; shift 2 ;;
             --ref) ref=$2; shift 2 ;;          --name) name=$2; shift 2 ;;
             --cloud) cloud=$2; shift 2 ;;      --yes) yes=1; shift ;;
+            --price) price=$2; shift 2 ;;
             *) die "unknown option $1" ;;
         esac
     done
@@ -66,9 +67,12 @@ cmd_up() {
     # With no volume, stopping a pod wipes its disk anyway, so removing is the safe default.
     [ -n "$auto" ] || { [ "$volume" -gt 0 ] && auto=stop || auto=remove; }
     name=${name:-$(basename -s .git "$repo")-$(date +%m%d-%H%M)}
-    local price
-    price=$(runpodctl gpu list | jq -r --arg g "$gpu" --arg c "$cloud" \
-        '.[] | select(.gpuId == $g) | if $c == "SECURE" then .securePricePerHr else .communityPricePerHr end')
+    if [ -z "$price" ]; then   # needs an API key with catalog:read; --price USD skips the lookup
+        price=$(runpodctl gpu list | jq -r --arg g "$gpu" --arg c "$cloud" \
+            'if type == "array" then .[] | select(.gpuId == $g)
+             | if $c == "SECURE" then .securePricePerHr else .communityPricePerHr end
+             else error(.error // "gpu list failed") end') || die "price lookup failed; pass --price USD/h"
+    fi
     [ -n "$price" ] && [ "$price" != null ] || die "GPU '$gpu' not listed or not in stock (try: pod gpus)"
     local env
     env=$(jq -cn --arg repo "$repo" --arg ref "$ref" --arg cmd "$cmd" --arg on_exit "$on_exit" \
