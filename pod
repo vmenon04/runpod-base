@@ -84,7 +84,8 @@ cmd_up() {
          | with_entries(select(.value != ""))')
     echo "pod: $name on $gpu ($cloud) at \$$price/h, disk ${disk} GB, volume ${volume} GB"
     echo "     repo $repo @ ${ref:-default}; after job: $auto; hard stop after ${max_hours}h"
-    echo "     worst case for the hard stop: \$$(awk "BEGIN{printf \"%.2f\", $price * $max_hours}")"
+    local worst; worst=$(awk -v p="$price" -v h="$max_hours" 'BEGIN{printf "%.2f", p*h}')
+    echo "     worst case for the hard stop: \$$worst"
     [ -n "$cmd" ] && echo "     job: $cmd"
     if [ $yes -eq 0 ]; then read -r -p "create? [y/N] " a; [ "$a" = y ] || exit 1; fi
     local args=(--name "$name" --image "$IMAGE" --gpu-id "$gpu" --cloud-type "$cloud"
