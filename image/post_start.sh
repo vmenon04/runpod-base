@@ -16,6 +16,7 @@
 #   AUTO_STOP        after RUN_CMD: stop (default) | remove | none
 #   AUTO_STOP_GRACE  seconds to wait before stopping (default 120; `touch ~/.keep-alive` cancels)
 #   MAX_HOURS        hard budget guard: stop the pod this many hours after boot, job or not
+#                    (~/.keep-alive does not cancel it)
 #   ENV_*            written to <repo>/.env without the prefix
 
 set -uo pipefail
@@ -99,7 +100,7 @@ start_watchdog() {
     local secs
     secs=$(awk "BEGIN{print int(${MAX_HOURS} * 3600)}")
     echo "==> watchdog: pod stops in ${MAX_HOURS}h"
-    AUTO_STOP_GRACE=0 setsid nohup bash -c "sleep $secs; /usr/local/bin/pod-stop 'MAX_HOURS=${MAX_HOURS} reached'" \
+    AUTO_STOP_GRACE=0 POD_STOP_FORCE=1 setsid nohup bash -c "sleep $secs; /usr/local/bin/pod-stop 'MAX_HOURS=${MAX_HOURS} reached'" \
         >> /var/log/pod-watchdog.log 2>&1 < /dev/null &
 }
 
