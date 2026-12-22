@@ -33,5 +33,8 @@ RUN curl -fsSL -o /usr/local/bin/runpodctl \
 
 COPY bin/ /usr/local/bin/
 COPY post_start.sh /post_start.sh
-RUN chmod +x /usr/local/bin/pod-* /post_start.sh
+RUN chmod +x /usr/local/bin/pod-* /post_start.sh \
+    && bash -n /post_start.sh /usr/local/bin/pod-job /usr/local/bin/pod-stop \
+    && uv --version && runpodctl version && tmux -V \
+    && grep -q post_start.sh /start.sh   # the base must still call our hook
 # No CMD/ENTRYPOINT: the base image's /start.sh runs sshd, Jupyter, then /post_start.sh.
